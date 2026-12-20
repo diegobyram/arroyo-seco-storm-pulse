@@ -1,0 +1,2 @@
+n_reaches,strahler_min,strahler_max,length_min_m,length_max_m,longest_network_path_m,effective_lag_target_hr,alpha_hr_per_m,max_cumulative_travel_time_hr,gage_reach_id,runoff_coefficient
+11025,1,7,1,2354.829219338132,63836.89956180361,14.15,2.2165863469451075e-4,302,2937,0.1576
