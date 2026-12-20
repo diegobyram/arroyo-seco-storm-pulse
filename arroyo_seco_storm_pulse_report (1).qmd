@@ -1,0 +1,208 @@
+---
+title: "Storm Pulse Routing Through the Arroyo Seco NR Soledad Watershed"
+subtitle: "Reproducible 1D visualization of a complete precipitation event"
+author: "GEOG 576 Final Project"
+date: last-modified
+format:
+  html:
+    toc: true
+    code-fold: true
+    self-contained: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+library(dplyr)
+library(readr)
+library(ggplot2)
+library(knitr)
+library(scales)
+
+# For the current local project. For GitHub/Quarto publishing,
+# copy these files into an outputs/ folder and change this to "outputs".
+data_dir <- "C:/data/outputs"
+
+first_existing <- function(...) {
+  candidates <- file.path(data_dir, c(...))
+  hit <- candidates[file.exists(candidates)]
+  if (length(hit) == 0) candidates[1] else hit[1]
+}
+
+event_file <- first_existing(
+  "arroyo_seco_event_with_effective_precipitation(1).csv",
+  "arroyo_seco_event_with_effective_precipitation.csv"
+)
+
+metrics_file <- first_existing(
+  "arroyo_seco_network_metrics(1).csv",
+  "arroyo_seco_network_metrics.csv"
+)
+
+pulse_file <- first_existing(
+  "arroyo_seco_network_pulse_states.csv",
+  "arroyo_seco_network_pulse_states(2).csv"
+)
+
+gif_file <- first_existing(
+  "arroyo_seco_storm_pulse.gif",
+  "arroyo_seco_storm_pulse(1).gif"
+)
+
+event <- read_csv(event_file, show_col_types = FALSE)
+metrics <- read_csv(metrics_file, show_col_types = FALSE)
+pulse <- read_csv(pulse_file, show_col_types = FALSE)
+
+event$time <- as.POSIXct(event$time, tz = "UTC")
+pulse$time <- as.POSIXct(pulse$time, tz = "UTC")
+pulse$source_time <- as.POSIXct(pulse$source_time, tz = "UTC")
+
+event_start <- min(event$time, na.rm = TRUE)
+event_end <- max(event$time, na.rm = TRUE)
+peak_precip_row <- event[which.max(event$precip_mm), ]
+peak_flow_row <- event[which.max(event$discharge_m3s), ]
+```
+
+## Abstract
+
+This project analyzes a complete precipitation event in the gage-delineated Arroyo Seco NR Soledad watershed in California. A synthetic stream network was characterized by reach length and Strahler stream order, and endpoint elevations were used to calculate reach slope. Effective precipitation was calculated using a watershed runoff coefficient of 0.1576. A length-based travel-time model was then calibrated to a 14.15-hour watershed lag target and used to route the precipitation pulse through the synthetic network. The accompanying animation synchronizes modeled network activity with observed discharge and hourly precipitation.
+
+## Study area and data
+
+The study watershed is Arroyo Seco NR Soledad, California. The synthetic stream network contains `r comma(metrics$n_reaches)` reaches with Strahler orders ranging from `r metrics$strahler_min` to `r metrics$strahler_max`. Stream geometry and watershed boundaries were prepared in ArcGIS Pro. Reach attributes were exported to an Excel table and then read in R for analysis.
+
+Hourly precipitation was obtained from the MRY station and interpreted in UTC. The MRY station is approximately 60 km from the watershed center, so it is treated as a precipitation proxy rather than a direct watershed-average measurement. Discharge observations came from USGS gage `r metrics$gage_reach_id`-associated data for station USGS-11152000 and were converted from cubic feet per second to cubic meters per second.
+
+## Event selection and effective precipitation
+
+The selected event extends from `r format(event_start, "%d %B %Y %H:%M UTC")` through `r format(event_end, "%d %B %Y %H:%M UTC")`. Total precipitation in the event window was `r round(sum(event$precip_mm, na.rm = TRUE), 2)` mm. The maximum hourly precipitation was `r round(peak_precip_row$precip_mm, 2)` mm at `r format(peak_precip_row$time, "%d %B %Y %H:%M UTC")`.
+
+Effective precipitation was calculated as:
+
+\[
+P_e = C P
+\]
+
+where \(P_e\) is effective precipitation, \(C = 0.1576\) is the runoff coefficient, and \(P\) is observed hourly precipitation. Total effective precipitation for the event was `r round(sum(event$effective_precipitation_mm, na.rm = TRUE), 2)` mm.
+
+```{r}
+event_plot <- event %>%
+  select(time, precip_mm, effective_precipitation_mm) %>%
+  tidyr::pivot_longer(
+    cols = c(precip_mm, effective_precipitation_mm),
+    names_to = "series",
+    values_to = "mm"
+  ) %>%
+  mutate(
+    series = recode(
+      series,
+      precip_mm = "Observed precipitation",
+      effective_precipitation_mm = "Effective precipitation"
+    )
+  )
+
+ggplot(event_plot, aes(time, mm, fill = series)) +
+  geom_col(position = "dodge", width = 0.8 * 60 * 60) +
+  scale_fill_manual(values = c(
+    "Observed precipitation" = "#56A6D6",
+    "Effective precipitation" = "#08306B"
+  )) +
+  labs(
+    title = "Observed and effective hourly precipitation",
+    x = "Time (UTC)",
+    y = "Precipitation (mm/hr)",
+    fill = NULL
+  ) +
+  theme_minimal()
+```
+
+## Network metrics
+
+The maximum mapped reach length was `r round(metrics$length_max_m, 1)` m, and the longest cumulative network path was `r round(metrics$longest_network_path_m, 1)` m. The calibrated length-to-time coefficient was `r signif(metrics$alpha_hr_per_m, 4)` hr/m. This coefficient scales network distance to the assumed watershed lag target of `r metrics$effective_lag_target_hr` hours.
+
+The network metrics used in the successful animation are summarized below.
+
+```{r}
+tibble(
+  Metric = c(
+    "Number of reaches",
+    "Strahler order range",
+    "Minimum reach length (m)",
+    "Maximum reach length (m)",
+    "Longest network path (m)",
+    "Target effective lag (hr)",
+    "Maximum cumulative travel time (hr)",
+    "Runoff coefficient"
+  ),
+  Value = c(
+    comma(metrics$n_reaches[[1]]),
+    paste(metrics$strahler_min[[1]], "to", metrics$strahler_max[[1]]),
+    comma(round(metrics$length_min_m[[1]], 1)),
+    comma(round(metrics$length_max_m[[1]], 1)),
+    comma(round(metrics$longest_network_path_m[[1]], 1)),
+    metrics$effective_lag_target_hr[[1]],
+    metrics$max_cumulative_travel_time_hr[[1]],
+    percent(metrics$runoff_coefficient[[1]], accuracy = 0.01)
+  )
+) %>%
+  kable()
+```
+
+## Pulse-routing method
+
+The model assigns each reach a travel time proportional to its length. Reach-level travel times were rounded to whole hours, and cumulative travel time was calculated through the directed synthetic stream network using the `from_node` and `to_node` relationships. The pulse value shown on a reach at a given frame is the effective precipitation associated with the source time obtained by subtracting that reach's cumulative travel time from the frame time.
+
+This is a conceptual, length-based routing model. Network color represents lagged effective precipitation; it does not represent physical water velocity, reach-scale discharge, or a calibrated hydraulic simulation.
+
+## Observed discharge
+
+The maximum observed discharge in the event window was `r round(peak_flow_row$discharge_m3s, 2)` m³/s at `r format(peak_flow_row$time, "%d %B %Y %H:%M UTC")`. Discharge is presented as observed data only. It is not modeled from the effective precipitation series.
+
+```{r}
+ggplot(event, aes(time, discharge_m3s)) +
+  geom_line(color = "#183B56", linewidth = 0.8, na.rm = TRUE) +
+  labs(
+    title = "Observed discharge during the event",
+    x = "Time (UTC)",
+    y = expression("Discharge (m"^3*"/s)")
+  ) +
+  theme_minimal()
+```
+
+## Storm-pulse animation
+
+The final animation synchronizes three panels: the modeled pulse through the synthetic stream network, the observed discharge hydrograph, and hourly precipitation. The animation ends at 03 December 2019, 21:00 UTC and is configured to repeat.
+
+```{r, echo=FALSE, out.width="100%"}
+if (file.exists(gif_file)) {
+  knitr::include_graphics(gif_file)
+} else {
+  cat("Place arroyo_seco_storm_pulse.gif in the report data folder to display the animation.")
+}
+```
+
+## Assumptions and limitations
+
+1. The MRY precipitation station is approximately 60 km from the watershed center. Its observations may not represent spatially averaged watershed precipitation.
+2. The runoff coefficient of 0.1576 is applied uniformly to every hourly precipitation value and every reach.
+3. The 14.15-hour lag is used as a watershed-level timing target. It is not a direct measurement of channel velocity.
+4. The pulse visualization is a conceptual routing model and does not simulate storage, infiltration variability, hydraulic controls, tributary hydrographs, or reach-scale discharge.
+5. Missing or irregular precipitation reports were handled during preprocessing for the successful animation. The event CSV retains the processed hourly values used by that animation.
+6. The precipitation and discharge records come from different measurement locations, and the observed discharge is displayed independently rather than treated as a calibrated model output.
+
+## Reproducibility
+
+The analysis was prepared using R, ArcGIS Pro, and the following project outputs:
+
+- `arroyo_seco_event_with_effective_precipitation(1).csv`
+- `arroyo_seco_network_metrics(1).csv`
+- `arroyo_seco_network_pulse_states.csv`
+- `arroyo_seco_storm_pulse(1).gif`
+
+For publication through GitHub, place these files in an `outputs/` folder beside this `.qmd` file and change `data_dir` near the beginning of the report from `C:/data/outputs` to `"outputs"`.
+
+## Conclusion
+
+The completed workflow combines ArcGIS Pro network preparation with R-based event processing and visualization. The resulting animation provides a reproducible conceptual view of how a precipitation pulse can be lagged through a synthetic stream network while observed discharge and hourly precipitation remain synchronized for comparison.
