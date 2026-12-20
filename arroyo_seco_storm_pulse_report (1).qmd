@@ -23,7 +23,7 @@ library(scales)
 
 # For the current local project. For GitHub/Quarto publishing,
 # copy these files into an outputs/ folder and change this to "outputs".
-data_dir <- "C:/data/outputs"
+data_dir <- "C:/outputs"
 
 first_existing <- function(...) {
   candidates <- file.path(data_dir, c(...))
