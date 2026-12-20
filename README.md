@@ -25,4 +25,4 @@ The MRY precipitation station is approximately 60 km from the watershed center a
 
 ## Zenodo archive
 
-DOI: https://doi.org/10.5281/zenodo.25438297
+DOI: https://doi.org/10.5281/zenodo.25438297](https://doi.org/10.5281/zenodo.25438297
